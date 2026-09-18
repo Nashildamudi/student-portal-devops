@@ -1,0 +1,265 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  admin
+  faculty
+  student
+}
+
+enum AttendanceStatus {
+  present
+  absent
+  od
+  medical_leave
+}
+
+enum AttendanceSession {
+  morning
+  afternoon
+  session1
+  session2
+  session3
+}
+
+enum MarkComponentType {
+  internal
+  assignment
+  quiz
+  project
+  lab
+  other
+}
+
+// ─── Models ───────────────────────────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(uuid())
+  name      String   @db.VarChar(100)
+  email     String   @unique @db.VarChar(255)
+  password  String
+  phone     String?
+  role      UserRole
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  student            Student?
+  faculty            Faculty?
+  attendanceRecorded Attendance[]      @relation("RecordedBy")
+  marksRecorded      Mark[]            @relation("MarksRecordedBy")
+  materialsUploaded  Material[]        @relation("UploadedBy")
+  teachingAssignments TeachingAssignment[] @relation("FacultyAssignments")
+
+  @@index([role])
+  @@map("users")
+}
+
+model Department {
+  id        String   @id @default(uuid())
+  name      String   @db.VarChar(200)
+  code      String   @unique @db.VarChar(20)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  courses  Course[]
+  students Student[]
+  faculties Faculty[]
+  teachingAssignments TeachingAssignment[]
+
+  @@map("departments")
+}
+
+model Course {
+  id             String     @id @default(uuid())
+  name           String     @db.VarChar(200)
+  code           String     @unique @db.VarChar(20)
+  departmentId   String
+  totalSemesters Int        @default(8)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  // Relations
+  department          Department           @relation(fields: [departmentId], references: [id])
+  subjects            Subject[]
+  students            Student[]
+  teachingAssignments TeachingAssignment[]
+
+  @@index([departmentId])
+  @@map("courses")
+}
+
+model Subject {
+  id        String   @id @default(uuid())
+  name      String   @db.VarChar(200)
+  code      String   @db.VarChar(20)
+  courseId  String
+  semester  Int
+  credits   Int      @default(3)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  course              Course               @relation(fields: [courseId], references: [id])
+  teachingAssignments TeachingAssignment[]
+  materials           Material[]
+
+  @@unique([code, courseId])
+  @@index([courseId, semester])
+  @@map("subjects")
+}
+
+model Student {
+  id            String   @id @default(uuid())
+  userId        String   @unique
+  departmentId  String
+  courseId      String
+  rollNumber    String   @unique @db.VarChar(50)
+  semester      Int
+  section       String   @db.VarChar(5)
+  academicYear  String   @db.VarChar(10)
+  admissionDate DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department  Department   @relation(fields: [departmentId], references: [id])
+  course      Course       @relation(fields: [courseId], references: [id])
+  attendances Attendance[]
+  marks       Mark[]
+
+  @@index([courseId, semester, section])
+  @@map("students")
+}
+
+model Faculty {
+  id             String   @id @default(uuid())
+  userId         String   @unique
+  departmentId   String
+  employeeId     String   @unique @db.VarChar(50)
+  designation    String   @db.VarChar(100)
+  specialization String?  @db.VarChar(200)
+  joiningDate    DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id])
+
+  @@index([departmentId])
+  @@map("faculties")
+}
+
+model TeachingAssignment {
+  id           String   @id @default(uuid())
+  facultyId    String
+  subjectId    String
+  departmentId String
+  courseId     String
+  semester     Int
+  section      String   @db.VarChar(10)
+  academicYear String   @db.VarChar(10)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  faculty         User           @relation("FacultyAssignments", fields: [facultyId], references: [id])
+  subject         Subject        @relation(fields: [subjectId], references: [id])
+  department      Department     @relation(fields: [departmentId], references: [id])
+  course          Course         @relation(fields: [courseId], references: [id])
+  attendances     Attendance[]
+  markComponents  MarkComponent[]
+
+  @@unique([subjectId, semester, section, academicYear])
+  @@index([facultyId])
+  @@map("teaching_assignments")
+}
+
+model Attendance {
+  id           String            @id @default(uuid())
+  assignmentId String
+  studentId    String
+  date         DateTime          @db.Date
+  session      AttendanceSession
+  status       AttendanceStatus
+  recordedById String
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  // Relations
+  assignment  TeachingAssignment @relation(fields: [assignmentId], references: [id])
+  student     Student            @relation(fields: [studentId], references: [id])
+  recordedBy  User               @relation("RecordedBy", fields: [recordedById], references: [id])
+
+  @@unique([assignmentId, studentId, date, session])
+  @@index([studentId, date])
+  @@map("attendances")
+}
+
+model MarkComponent {
+  id           String            @id @default(uuid())
+  assignmentId String
+  name         String            @db.VarChar(100)
+  maxMarks     Int
+  type         MarkComponentType @default(internal)
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  // Relations
+  assignment TeachingAssignment @relation(fields: [assignmentId], references: [id])
+  marks      Mark[]
+
+  @@index([assignmentId])
+  @@map("mark_components")
+}
+
+model Mark {
+  id             String   @id @default(uuid())
+  componentId    String
+  studentId      String
+  marksObtained  Float
+  remarks        String?  @db.VarChar(500)
+  recordedById   String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  component  MarkComponent @relation(fields: [componentId], references: [id])
+  student    Student       @relation(fields: [studentId], references: [id])
+  recordedBy User          @relation("MarksRecordedBy", fields: [recordedById], references: [id])
+
+  @@unique([componentId, studentId])
+  @@index([studentId])
+  @@map("marks")
+}
+
+model Material {
+  id          String   @id @default(uuid())
+  title       String   @db.VarChar(200)
+  filename    String
+  filepath    String
+  subjectId   String
+  uploadedById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  subject    Subject @relation(fields: [subjectId], references: [id])
+  uploadedBy User    @relation("UploadedBy", fields: [uploadedById], references: [id])
+
+  @@index([subjectId])
+  @@index([uploadedById])
+  @@map("materials")
+}
